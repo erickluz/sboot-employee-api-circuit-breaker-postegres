@@ -39,6 +39,19 @@ docker compose exec postegre_db createdb -U maia employeedb
 
 Para usar outro banco, defina também `SPRING_DATASOURCE_USERNAME` e `SPRING_DATASOURCE_PASSWORD`. Para construir a imagem da aplicação, use `docker build -t employee-api:4.2.1-local .`. Dentro do contêiner, configure os hosts dos serviços pela rede Docker.
 
+## Swagger UI
+
+Com a aplicação em execução, abra o [Swagger UI](http://localhost:8082/swagger-ui.html).
+A especificação também está disponível em [JSON](http://localhost:8082/v3/api-docs) e [YAML](http://localhost:8082/v3/api-docs.yaml).
+Se alterar `PORT`, ajuste a porta dos links. A interface envia as chamadas para `/api/v1` na mesma instância.
+
+1. Em **POST /employees**, escolha o exemplo de cadastro, clique em **Try it out** e depois em **Execute**. Essa operação grava um funcionário no banco configurado.
+2. Na resposta **201**, copie a matrícula ao final do cabeçalho `Location`.
+3. Em **GET /employees/{enroll}**, clique em **Try it out**, substitua o exemplo pela matrícula e execute a consulta.
+4. Para observar uma resposta **422**, repita o cadastro ou selecione o exemplo de CPF inválido. Use uma matrícula inexistente para observar a resposta **404**.
+
+O [contrato de funcionários](src/main/resources/swagger/API-MS-REGISTRATION-OF-EMPLOYEE.yml) alimenta o OpenAPI Generator e o Swagger UI via springdoc. Para atualizar a documentação, edite o contrato e reconstrua o WAR. O contrato de endereços descreve um serviço externo.
+
 ## Cadastrar e consultar
 
 Use um CEP que exista na API de endereços. Confira a resposta antes do cadastro.

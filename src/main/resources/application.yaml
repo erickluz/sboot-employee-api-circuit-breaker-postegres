@@ -25,6 +25,23 @@ spring:
       repositories:
         enabled: false
 
+springdoc:
+  api-docs:
+    version: openapi_3_0
+  # The contract already defines all operations. Scanning MVC would duplicate them.
+  paths-to-exclude: "/**"
+  swagger-ui:
+    path: /swagger-ui.html
+    disable-swagger-default-url: true
+    deep-linking: true
+    display-request-duration: true
+    show-common-extensions: true
+    doc-expansion: list
+    default-models-expand-depth: 1
+    default-model-expand-depth: 2
+    filter: true
+    supported-submit-methods: [get, post]
+
 management:
   info:
     env:

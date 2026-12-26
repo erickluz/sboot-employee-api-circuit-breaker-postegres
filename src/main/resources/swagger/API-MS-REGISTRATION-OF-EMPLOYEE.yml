@@ -1,252 +1,353 @@
 openapi: 3.0.3
 info:
-  title: API-MS-REGISTRATION-OF-EMPLOYEE
-  description: |
-    Perform the registration of employees
-  contact: {}
+  title: Employee API
   version: 1.0.0
+  description: |
+    Cadastre funcionários e consulte seus dados pela matrícula. A API obtém o endereço
+    a partir do CEP informado no cadastro.
+
+    **Como experimentar**
+
+    1. Abra **POST /employees**, clique em **Try it out** e execute o exemplo de cadastro.
+    2. Copie a matrícula no fim do cabeçalho `Location` da resposta **201**.
+    3. Abra **GET /employees/{enroll}**, informe a matrícula em `enroll` e clique em **Execute**.
+
+    O cadastro grava dados no PostgreSQL. Use dados fictícios e troque o CPF e o e-mail a cada novo cadastro.
 servers:
-  - url: https://localhost:8080/api/v1/
+  - url: /api/v1
+    description: Instância atual da Employee API
+tags:
+  - name: Funcionários
+    description: |
+      Cadastro e consulta por matrícula. Se a API de endereços falhar ou o circuito estiver aberto,
+      o serviço busca o CEP no Redis. Sem endereço disponível, a operação retorna **503**.
 
 paths:
   /employees:
     post:
-      tags:
-        - Employee
-      summary: "create"
-      description: Method for registering a new employee
+      tags: [Funcionários]
       operationId: create
+      summary: Cadastrar funcionário
+      description: |
+        Envie nome, CPF, e-mail e CEP. O CPF e o e-mail devem ser únicos.
+        A aplicação consulta o endereço antes de salvar e gera a matrícula.
+
+        A resposta de sucesso tem corpo vazio. O cabeçalho `Location` informa a URL de consulta.
+        Para observar o erro de duplicidade, repita o mesmo cadastro.
       requestBody:
-        description: ""
+        required: true
+        description: Dados do funcionário e CEP para a consulta de endereço.
         content:
           application/json:
             schema:
               $ref: '#/components/schemas/CrateEmployeeRequest'
-        required: true
+            examples:
+              cadastro:
+                summary: Cadastro com CEP da Praça da Sé
+                value:
+                  name: Pessoa Exemplo
+                  cpf: '12345678909'
+                  email: estudo@example.org
+                  zipCode: '01001-000'
+              cpfInvalido:
+                summary: CPF com dígitos verificadores incorretos (422)
+                value:
+                  name: Pessoa Exemplo
+                  cpf: '12345678900'
+                  email: invalido@example.org
+                  zipCode: '01001-000'
       responses:
-        201:
-          description: Created
-        401:
-          description: Unauthorized
+        '201':
+          description: Funcionário cadastrado. A matrícula está no último segmento da URL de consulta.
+          headers:
+            Location:
+              required: true
+              description: URL do funcionário criado. Use-a para consultar os dados com GET.
+              schema:
+                type: string
+                format: uri
+              example: http://localhost:8082/api/v1/employees/25431
+        '400':
+          description: Corpo ausente, JSON malformado ou dados que falharam na validação de entrada.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HttpError'
+              example:
+                timestamp: '2026-12-23T12:34:24.353Z'
+                status: 400
+                error: Bad Request
+                path: /api/v1/employees
+        '415':
+          description: >-
+            Tipo de conteúdo incompatível. Envie o corpo com `Content-Type: application/json`.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HttpError'
+              example:
+                timestamp: '2026-12-23T12:34:24.353Z'
+                status: 415
+                error: Unsupported Media Type
+                path: /api/v1/employees
+        '422':
+          description: CPF inválido, CPF ou e-mail já cadastrado ou falha ao salvar o funcionário.
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/ResponseError'
-
-        403:
-          description: Forbidden
-            violada
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ResponseError'
-        405:
-          description: Method Not Allowed
-            violada
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ResponseError'
-        415:
-          description: Unsupported Media Type
-            violada
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ResponseError'
-        422:
-          description: Unprocessable Entity
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ResponseError'
-
-        500:
-          description: Internal Server Error
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ResponseError'
-        503:
-          description: Service Unavaliable
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ResponseError'
+              examples:
+                cpfInvalido:
+                  $ref: '#/components/examples/erroCpfInvalido'
+                cpfDuplicado:
+                  $ref: '#/components/examples/erroCpfDuplicado'
+                emailDuplicado:
+                  $ref: '#/components/examples/erroEmailDuplicado'
+                persistencia:
+                  $ref: '#/components/examples/erroPersistencia'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/AddressUnavailable'
 
   /employees/{enroll}:
     get:
-      tags:
-        - Employee
-      summary: "getByEnroll"
-      description: Method to Employee
+      tags: [Funcionários]
       operationId: getByEnroll
+      summary: Consultar funcionário pela matrícula
+      description: |
+        Use a matrícula recebida após o cadastro, por exemplo `25431` para a URL
+        `/api/v1/employees/25431`. A matrícula é diferente do identificador interno `id`.
+
+        O endereço é consultado novamente pelo CEP. A resposta mantém o mesmo formato
+        quando o endereço vem do cache.
       parameters:
         - name: enroll
           in: path
-          description: Enroll of Employee
           required: true
+          description: Matrícula gerada no cadastro. Informe somente o último segmento de `Location`.
           schema:
             type: string
+          example: '25431'
       responses:
-        200:
-          description: OK
+        '200':
+          description: Dados do funcionário e endereço correspondente ao CEP cadastrado.
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/GetEmployeeResponse'
-
-        401:
-          description: Unauthorized
+              example:
+                id: a5ef3310-a0a1-11ed-a8fc-0242ac120002
+                name: Pessoa Exemplo
+                cpf: '12345678909'
+                email: estudo@example.org
+                enroll: '25431'
+                date-crated: '2026-12-23T12:34:24.353860Z'
+                date-update: 'null'
+                address:
+                  id: 6b2bc08ce173233d60741d1d
+                  street: Praça da Sé
+                  neighborhood: Sé
+                  number: null
+                  city: São Paulo
+                  state: SP
+                  zip: '01001-000'
+        '404':
+          description: Não há funcionário com a matrícula informada.
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/ResponseError'
-
-        403:
-          description: Forbidden
-            violada
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ResponseError'
-        405:
-          description: Method Not Allowed
-            violada
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ResponseError'
-        415:
-          description: Unsupported Media Type
-            violada
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ResponseError'
-        422:
-          description: Unprocessable Entity
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ResponseError'
-
-        500:
-          description: Internal Server Error
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ResponseError'
-        503:
-          description: Service Unavaliable
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ResponseError'
-
-
+              example:
+                code: NOT_FOUND
+                message: Employee not found.
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/AddressUnavailable'
 
 components:
+  responses:
+    InternalError:
+      description: Erro inesperado durante o processamento da solicitação.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/HttpError'
+          example:
+            timestamp: '2026-12-23T12:34:24.353Z'
+            status: 500
+            error: Internal Server Error
+            path: /api/v1/employees
+    AddressUnavailable:
+      description: A consulta de endereço falhou e o Redis não forneceu um endereço para o CEP.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ResponseError'
+          example:
+            code: SERVICE_UNAVAILABLE
+            message: Address unavailable.
+
   schemas:
     CrateEmployeeRequest:
-      required:
-        - name
-        - cpf
-        - email
-        - zipCode
+      title: Dados para cadastro
+      description: Dados enviados pelo cliente. A aplicação gera a matrícula e o identificador.
       type: object
+      required: [name, cpf, email, zipCode]
       properties:
         name:
-          maxLength: 255
+          description: Nome completo do funcionário.
           type: string
+          maxLength: 255
           nullable: true
-          example: 'Maia JR'
+          example: Pessoa Exemplo
         cpf:
+          description: CPF único com dígitos verificadores válidos. Envie como texto para preservar zeros à esquerda.
+          type: string
           maxLength: 20
           nullable: true
-          type: string
-          example: '02308611000'
+          example: '12345678909'
         email:
+          description: E-mail exclusivo para o cadastro.
+          type: string
           maxLength: 50
           nullable: true
-          type: string
-          #pattern: '^[\w-\.]+@([\w-]+\.)+[\w-]{2,4}$'
-          example: 'employee@email.com'
+          example: estudo@example.org
         zipCode:
+          description: CEP brasileiro no formato 00000-000, usado na consulta ao serviço de endereços.
           type: string
-          example: '01214-000'
+          example: '01001-000'
 
     GetEmployeeResponse:
+      title: Funcionário com endereço
+      description: Registro recuperado por matrícula, com os dados do endereço.
       type: object
       properties:
         id:
+          description: Identificador interno do funcionário em formato UUID.
           type: string
-          example: 'a5ef3310-a0a1-11ed-a8fc-0242ac120002'
+          example: a5ef3310-a0a1-11ed-a8fc-0242ac120002
         name:
+          description: Nome informado no cadastro.
           type: string
-          example: 'Maia JR'
+          example: Pessoa Exemplo
         cpf:
+          description: CPF conforme registrado no cadastro.
           type: string
-          example: '02308611000'
+          example: '12345678909'
         email:
+          description: E-mail cadastrado.
+          type: string
           nullable: true
-          type: string
-          example: 'employee@email.com'
+          example: estudo@example.org
         enroll:
+          description: Matrícula usada para consultar o funcionário.
           type: string
-          example: '20121300'
+          example: '25431'
         date-crated:
+          description: Data e hora de criação. A grafia do campo é mantida por compatibilidade.
           type: string
-          #format: date-time
-          example: '2023-01-20'
+          example: '2026-12-23T12:34:24.353860Z'
         date-update:
+          description: Data e hora da última alteração. Sem alteração, a API devolve a string `"null"`.
           type: string
-          #format: date-time
-          example: '2023-01-20'
+          example: 'null'
         address:
           $ref: '#/components/schemas/AddressResponse'
 
     AddressResponse:
+      title: Endereço
+      description: Endereço retornado pelo serviço de CEP ou recuperado do Redis.
       type: object
       properties:
         id:
+          description: Identificador do endereço no serviço externo.
           type: string
-          description: Unique identifier for the address
+          example: 6b2bc08ce173233d60741d1d
         street:
+          description: Logradouro.
           type: string
-          description: Street address
-          example: 437 Lytton Ave
+          example: Praça da Sé
         neighborhood:
+          description: Bairro.
           type: string
-          example: Center
+          example: Sé
         number:
+          description: Número do imóvel, quando disponível.
           type: string
-          description: Street number
-          example: 437
+          nullable: true
+          example: '100'
         city:
+          description: Município.
           type: string
-          description: City
-          example: Palo Alto
+          example: São Paulo
         state:
+          description: Sigla da unidade federativa.
           type: string
-          description: State abbreviation
-          example: CA
+          example: SP
         zip:
+          description: CEP devolvido pelo serviço de endereços.
           type: string
-          description: ZIP code
-          example: '94301'
-
-
+          example: '01001-000'
 
     ResponseError:
-      title: Error
+      title: Erro da aplicação
+      description: Corpo retornado nos erros de negócio e de indisponibilidade do endereço.
       type: object
       properties:
         code:
+          description: Código estável que identifica a categoria do erro.
+          type: string
           maxLength: 255
-          type: string
-          description: Code
+          example: NOT_FOUND
         message:
-          maxLength: 2048
+          description: Mensagem que descreve a causa do erro.
           type: string
-          description: Message
+          maxLength: 2048
+          example: Employee not found.
+
+    HttpError:
+      title: Erro HTTP
+      description: Formato padrão do Spring Boot para falhas de entrada e erros inesperados.
+      type: object
+      properties:
+        timestamp:
+          type: string
+          format: date-time
+          description: Instante em que ocorreu a falha.
+          example: '2026-12-23T12:34:24.353Z'
+        status:
+          type: integer
+          description: Código HTTP da resposta.
+          example: 400
+        error:
+          type: string
+          description: Descrição do código HTTP.
+          example: Bad Request
+        path:
+          type: string
+          description: Caminho da requisição.
+          example: /api/v1/employees
+
+  examples:
+    erroCpfInvalido:
+      summary: CPF inválido
+      value:
+        code: UNPROCESSABLE_ENTITY
+        message: CPF invalid
+    erroCpfDuplicado:
+      summary: CPF já cadastrado
+      value:
+        code: UNPROCESSABLE_ENTITY
+        message: CPF already registered in the database
+    erroEmailDuplicado:
+      summary: E-mail já cadastrado
+      value:
+        code: UNPROCESSABLE_ENTITY
+        message: email already registered in the database
+    erroPersistencia:
+      summary: Falha ao salvar
+      value:
+        code: UNPROCESSABLE_ENTITY
+        message: There was a failure when trying to save employee data.
