@@ -1,51 +1,34 @@
 package com.dmaia.software.employeeapi.config;
 
+import com.dmaia.software.employeeapi.exeptions.AddressUnavailableException;
 import com.dmaia.software.employeeapi.exeptions.ObjectNotFoundExeption;
 import com.dmaia.software.employeeapi.exeptions.UnprocessableEntityExeption;
-import com.dmaia.software.employeeapi.exeptions.model.ValidationError;
 import com.dmaia.software.provider.model.ResponseErrorVO;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
-import org.springframework.validation.FieldError;
-import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
-import org.springframework.web.servlet.config.annotation.EnableWebMvc;
-import org.springframework.web.servlet.mvc.method.annotation.ResponseEntityExceptionHandler;
 
-@EnableWebMvc
 @RestControllerAdvice
-public class HandlerException extends ResponseEntityExceptionHandler {
+public class HandlerException {
 
     @ExceptionHandler(ObjectNotFoundExeption.class)
-    public final ResponseEntity<ResponseErrorVO> handlerObjectNotFoundExeption(Exception ex) {
-        ResponseErrorVO exceptionResponse = new ResponseErrorVO();
-        exceptionResponse.setCode(HttpStatus.NOT_FOUND.name());
-        exceptionResponse.setMessage(ex.getMessage());
-        return new ResponseEntity<ResponseErrorVO>(exceptionResponse, HttpStatus.NOT_FOUND);
+    public ResponseEntity<ResponseErrorVO> notFound(ObjectNotFoundExeption ex) {
+        return error(HttpStatus.NOT_FOUND, "NOT_FOUND", ex);
     }
 
     @ExceptionHandler(UnprocessableEntityExeption.class)
-    public final ResponseEntity<ResponseErrorVO> handlerUnprocessableEntityExeption(Exception ex) {
-        ResponseErrorVO exceptionResponse = new ResponseErrorVO();
-        exceptionResponse.setCode(HttpStatus.UNPROCESSABLE_ENTITY.name());
-        exceptionResponse.setMessage(ex.getMessage());
-        return new ResponseEntity<ResponseErrorVO>(exceptionResponse, HttpStatus.UNPROCESSABLE_ENTITY);
+    public ResponseEntity<ResponseErrorVO> unprocessable(UnprocessableEntityExeption ex) {
+        // Keep the public error code after Spring renamed status 422.
+        return error(HttpStatus.UNPROCESSABLE_CONTENT, "UNPROCESSABLE_ENTITY", ex);
     }
 
-
-  /*  @ExceptionHandler(MethodArgumentNotValidException.class)
-    public final ResponseEntity<ResponseErrorVO> handlerMethodArgumentNotValidException(MethodArgumentNotValidException ex) {
-        ValidationError exceptionResponse = new ValidationError();
-        exceptionResponse.setCode(HttpStatus.UNPROCESSABLE_ENTITY.name());
-        exceptionResponse.setMessage("Valid the format of the informed fields!");
-
-        for (FieldError x : ex.getBindingResult().getFieldErrors()) {
-            exceptionResponse.addError(x.getField(), x.getDefaultMessage());
-        }
-
-        return new ResponseEntity<ResponseErrorVO>(exceptionResponse, HttpStatus.BAD_REQUEST);
+    @ExceptionHandler(AddressUnavailableException.class)
+    public ResponseEntity<ResponseErrorVO> unavailable(AddressUnavailableException ex) {
+        return error(HttpStatus.SERVICE_UNAVAILABLE, "SERVICE_UNAVAILABLE", ex);
     }
-*/
 
+    private ResponseEntity<ResponseErrorVO> error(HttpStatus status, String code, Exception ex) {
+        return ResponseEntity.status(status).body(new ResponseErrorVO().code(code).message(ex.getMessage()));
+    }
 }

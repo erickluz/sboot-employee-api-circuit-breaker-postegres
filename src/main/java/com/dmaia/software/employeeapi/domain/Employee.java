@@ -7,6 +7,7 @@ import jakarta.persistence.Id;
 import jakarta.persistence.Table;
 import lombok.Builder;
 import lombok.Data;
+import lombok.EqualsAndHashCode;
 import lombok.NoArgsConstructor;
 import org.springframework.http.HttpStatus;
 
@@ -14,6 +15,7 @@ import java.time.OffsetDateTime;
 
 
 @Data
+@EqualsAndHashCode(callSuper = false)
 @Builder
 @NoArgsConstructor
 @Entity
@@ -53,7 +55,7 @@ public class Employee extends ValidationCPF {
         if (isCpf(cpf)) {
             return cpf;
         }
-        throw new UnprocessableEntityExeption("CPF invalid", HttpStatus.UNPROCESSABLE_ENTITY);
+        throw new UnprocessableEntityExeption("CPF invalid", HttpStatus.UNPROCESSABLE_CONTENT);
     }
 
 }

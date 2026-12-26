@@ -1,12 +1,9 @@
+# Employee API
 
-## Employee API   
+Projeto de estudo com **Java 21**, **Spring Boot 4.2.1** e **Spring Cloud 2026.0.1**.
+A API cadastra funcionários no PostgreSQL e consulta o endereço pelo CEP. Quando o serviço de endereços falha, o Resilience4j aciona a consulta ao Redis.
 
-* API developed with 17 Java and Spring Boot 3.1.9
----
-### ⚡ Technologies
-These are some of the technologies and tools that I work with:<br>
-
-![Java 17](https://img.shields.io/badge/-Java%2017-007396?style=flat-square&logo=java&logoColor=white)
+![Java 21](https://img.shields.io/badge/-Java%2021-007396?style=flat-square&logo=java&logoColor=white)
 [![Spring Boot](https://img.shields.io/badge/-Spring%20Boot-6DB33F?style=flat-square&logo=spring&logoColor=white)](https://spring.io/projects/spring-boot)
 [![Resilience4j](https://img.shields.io/badge/-Resilience4j-F55749?style=flat-square&logo=java&logoColor=white)](https://resilience4j.github.io/resilience4j/)
 [![Grafana](https://img.shields.io/badge/-Grafana-F46800?style=flat-square&logo=grafana&logoColor=white)](https://grafana.com/)
@@ -14,169 +11,87 @@ These are some of the technologies and tools that I work with:<br>
 [![Swagger](https://img.shields.io/badge/-Swagger-85EA2D?style=flat-square&logo=swagger&logoColor=black)](https://swagger.io/)
 [![Redis](https://img.shields.io/badge/-Redis-DC382D?style=flat-square&logo=redis&logoColor=white)](https://redis.io/)
 
+## Executar localmente
 
----
-## Circuit Breaker Flow
-<img src="./img/circuit_breake.png" alt="Circuit Breaker " width="1200" height="860">
+Use o JDK 21 e o Docker Compose. O Maven Wrapper baixa o Maven 3.9.16.
 
-## Request Flow 
-<img src="./img/fluxo.png" alt="Circuit Breaker " width="1200" height="680">
-
-## Configuration for Circuit Breaker
-
----
-```yaml
-management:
-  tracing:
-    sampling:
-      probability: 1
-  endpoint:
-    health:
-      show-details: always
-  endpoints:
-    web:
-      exposure:
-        include: health,info,metrics,prometheus
-  health:
-    circuitbreakers:
-      enabled: true
-    ratelimiters:
-      enabled: true
-  metrics:
-    enable:
-      jvm: true
-    export:
-      prometheus:
-        enabled: true
-    distribution:
-      slo:
-        http: '5ms,10ms,25ms,50ms,100ms,200ms,300ms,400ms,500ms,1s,2s'
-    tags:
-      application: 'ms-employee'
-      
-#Circuit Breaker
-resilience4j:
-  circuitbreaker:
-    instances:
-      address:
-        slidingWindowType: COUNT_BASED
-        registerHealthIndicator: true
-        slidingWindowSize: 6
-        failureRateThreshold: 50
-        slowCallDurationThreshold: 100
-        slowCallRateThreshold: 80
-        waitDurationInOpenState: 60s
-        permittedNumberOfCallsInHalfOpenState: 3
-        enableAutomaticTransitionFromOpenToClosedState: true
-        transitionFromOpenToClosedStateOnSuccessfulCall: true
-
+```sh
+docker compose up -d postegre_db redis mongo api
+./mvnw -DskipTests clean package
+java -jar target/employee-api-0.0.1-SNAPSHOT.war
 ```
 
-### Maven
+O serviço `api` do Compose é a API de **endereços**. A API de funcionários roda pelo WAR na porta 8082. A imagem de endereços é amd64 e pode precisar de emulação em máquinas ARM.
 
----
+Em um volume PostgreSQL novo, o Compose cria o banco `employeedb`. Se o volume já existir e o banco estiver ausente, crie-o sem apagar o volume.
 
-```xml
-<!--Dependencies -->
-<dependency>
-    <groupId>redis.clients</groupId>
-    <artifactId>jedis</artifactId>
-    <version>4.4.6</version>
-</dependency>
-
-<dependency>
-<groupId>org.springframework.boot</groupId>
-<artifactId>spring-boot-starter-actuator</artifactId>
-</dependency>
-
-<dependency>
-<groupId>org.springframework.cloud</groupId>
-<artifactId>spring-cloud-starter-circuitbreaker-resilience4j</artifactId>
-</dependency>
-
-<dependency>
-<groupId>org.springframework.boot</groupId>
-<artifactId>spring-boot-starter-data-redis</artifactId>
-</dependency>
-
-<dependency>
-<groupId>io.micrometer</groupId>
-<artifactId>micrometer-registry-prometheus</artifactId>
-<scope>runtime</scope>
-</dependency>
-        
-<!--Management -->
-<dependencyManagement>
-<dependencies>
-    <dependency>
-        <groupId>org.springframework.cloud</groupId>
-        <artifactId>spring-cloud-dependencies</artifactId>
-        <version>${spring-cloud.version}</version>
-        <type>pom</type>
-        <scope>import</scope>
-    </dependency>
-</dependencies>
-</dependencyManagement>
+```sh
+docker compose exec postegre_db createdb -U maia employeedb
 ```
 
-### Class Java
-```java
-@Slf4j
-@Component
-public class AddressApiIntegration {
+| Configuração | Valor local |
+| --- | --- |
+| `PORT` | `8082` |
+| `SPRING_DATASOURCE_URL` | `jdbc:postgresql://localhost/employeedb` |
+| `SPRING_DATA_REDIS_HOST` | `localhost` |
+| `SPRING_DATA_REDIS_PORT` | `6379` |
+| `API_BASE_URL_ADDRESS` | `http://localhost:8088` |
 
-    @Value("${api.base.url.address}")
-    private String baseUrl;
+Para usar outro banco, defina também `SPRING_DATASOURCE_USERNAME` e `SPRING_DATASOURCE_PASSWORD`. Para construir a imagem da aplicação, use `docker build -t employee-api:4.2.1-local .`. Dentro do contêiner, configure os hosts dos serviços pela rede Docker.
 
-    @Autowired
-    private RestTemplate restTemplate;
+## Cadastrar e consultar
 
-    @Autowired
-    private AddressRedisService redisService;
+Use um CEP que exista na API de endereços. Confira a resposta antes do cadastro.
 
+```sh
+curl -i 'http://localhost:8088/api/v1/addresses/find-by-zipcode?zipCode=01001-000'
 
-    @CircuitBreaker(name = "address", fallbackMethod = "getAddressFallback")
-    public AddressResponseVO findByZipCode(String zipCode){
-        log.info("Start findByZipCode for AddressApiIntegration");
-        try {
-            String path = "api/v1/addresses/find-by-zipcode?zipCode=";
-
-            String url = baseUrl.concat(path + zipCode);
-
-            var addressResponse = restTemplate.getForObject(url, AddressResponseVO.class);
-
-            redisService.save(addressResponse, zipCode);
-            return addressResponse;
-
-        } catch (Exception e) {
-            log.error("ERROR: {}", e.getMessage());
-            throw new ObjectNotFoundExeption("Address not found.", HttpStatus.FOUND);
-        }
-    }
-
-    private AddressResponseVO getAddressFallback(String zipCode, Throwable cause){
-        log.warn("[WARN] Fallback with id {}", zipCode);
-        return redisService.findByZipCode(zipCode);
-    }
-}
-
+curl -i -X POST http://localhost:8082/api/v1/employees \
+  -H 'Content-Type: application/json' \
+  -d '{"name":"Pessoa Exemplo","cpf":"12345678909","email":"estudo@example.org","zipCode":"01001-000"}'
 ```
 
----
+O cadastro retorna `201`. Consulte a URL do cabeçalho `Location` com `GET /api/v1/employees/{enroll}`. Matrícula inexistente retorna `404`. CPF inválido, CPF duplicado ou e-mail duplicado retornam `422`.
 
-### SONARQUBE -CONFIG:
-  - SONAR-CLI:  https://hub.docker.com/r/sonarsource/sonar-scanner-cli
-  - 1 - Criar o projeto no Sonar e o token para o projeto. : http://localhost:9000
-  - 2.1 - EXECUTAR O SONAR-CLI VIA DOCKER:    docker container run --rm --network=host -e SONAR_HOST_URL="http://localhost:9000" -v "./src:/usr/src" sonarsource/sonar-scanner-cli -Dsonar.projectKey=employee-service -Dsonar.host.url=http://localhost:9000 -Dsonar.login=sqp_00906586eb5437de8528f2f0b40d87af9c7fb97f
-  - 2.2 - EXECUTAR PARA O PROJETO LOCAL: mvn clean verify sonar:sonar -Dsonar.projectKey=employee-service -Dsonar.host.url=http://localhost:9000 -Dsonar.login=sqp_00906586eb5437de8528f2f0b40d87af9c7fb97f
+## Circuit breaker e cache
 
+![Fluxo do circuit breaker](img/circuit_breake.png)
 
-### Technology References
-* [Resilience4j Docs](https://resilience4j.readme.io/docs/circuitbreaker)
-* [Spring Boot3](https://docs.spring.io/spring-boot/docs/3.1.11/reference/html/)
-* [SonarQube](https://www.sonarsource.com/)
-* [Grafana Loki](https://grafana.com/docs/loki/latest/)
-* [Grafana](https://grafana.com/oss/grafana/)
+O `RestClient` aguarda até 2 segundos pela conexão e até 5 segundos pela leitura da resposta. O limite de 100 ms do circuito classifica chamadas lentas e não interrompe a requisição. Cada resposta válida alimenta o hash `address` do Redis, usando o CEP como campo. O serializador do Jackson 3 lê o JSON gravado pela versão anterior.
 
+1. Com o circuito fechado, cada consulta tenta acessar a API de endereços.
+2. O circuito abre quando, nas últimas seis chamadas, pelo menos 50% falham ou pelo menos 80% demoram mais de 100 ms.
+3. Em caso de falha ou circuito aberto, a aplicação procura o endereço no Redis. Sem endereço disponível, responde `503` com o código `SERVICE_UNAVAILABLE`.
+4. Após 60 segundos, o circuito passa para `HALF_OPEN` e permite três chamadas para reavaliar o serviço.
 
+Para observar o fallback, consulte um funcionário, interrompa o serviço `api` com `docker compose stop api` e repita a consulta. Reinicie o serviço com `docker compose start api`.
 
+- [Estado do circuito, PostgreSQL e Redis](http://localhost:8082/actuator/health)
+- [Informações da aplicação](http://localhost:8082/actuator/info)
+- [Métricas](http://localhost:8082/actuator/metrics)
+- [Prometheus](http://localhost:8082/actuator/prometheus)
+
+![Fluxo de consulta](img/fluxo.png)
+
+## Contratos e dependências
+
+O [pom.xml](pom.xml) usa o parent do Spring Boot e o BOM do Spring Cloud para gerenciar as versões. O OpenAPI Generator gera as interfaces e os modelos Jakarta durante o build. Edite os [contratos OpenAPI](src/main/resources/swagger), pois os arquivos em `target/generated-sources` são recriados pelo Maven. O contrato de funcionários gera o modelo compartilhado `AddressResponseVO` e o contrato de endereços gera apenas a interface.
+
+A [configuração](src/main/resources/application.yaml) define a janela do circuito e os limites das métricas. O [cliente de endereços](src/main/java/com/dmaia/software/employeeapi/integrations/AddressApiIntegration.java) implementa o fallback.
+
+## SonarQube opcional
+
+Com o SonarQube em execução, defina a variável de ambiente `SONAR_TOKEN` no terminal e execute o comando sem incluir o token no repositório.
+
+```sh
+./mvnw -DskipTests clean verify sonar:sonar -Dsonar.projectKey=employee-service -Dsonar.host.url=http://localhost:9000
+```
+
+## Referências
+
+- [Spring Boot](https://docs.spring.io/spring-boot/)
+- [Resilience4j](https://resilience4j.readme.io/docs/circuitbreaker)
+- [OpenAPI Generator](https://openapi-generator.tech/docs/generators/spring/)
+- [SonarQube](https://www.sonarsource.com/)
+- [Grafana Loki](https://grafana.com/docs/loki/latest/)
+- [Grafana](https://grafana.com/oss/grafana/)

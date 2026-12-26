@@ -40,7 +40,7 @@ public class CreateServiceImp implements CreateService {
 
         } catch (Exception ex) {
             log.error("Fail in CREATE New Employee, Error: ", ex.getMessage());
-            throw new UnprocessableEntityExeption("There was a failure when trying to save employee data.", HttpStatus.UNPROCESSABLE_ENTITY);
+            throw new UnprocessableEntityExeption("There was a failure when trying to save employee data.", HttpStatus.UNPROCESSABLE_CONTENT);
         }
     }
 
@@ -50,7 +50,7 @@ public class CreateServiceImp implements CreateService {
             return true;
         }
         log.error("isNotUnicEmail");
-        throw new UnprocessableEntityExeption("email already registered in the database", HttpStatus.UNPROCESSABLE_ENTITY);
+        throw new UnprocessableEntityExeption("email already registered in the database", HttpStatus.UNPROCESSABLE_CONTENT);
     }
 
     private boolean isUnicCPF(String cpf){
@@ -59,7 +59,7 @@ public class CreateServiceImp implements CreateService {
             return true;
         }
         log.error("isNotUnicEmail");
-        throw new UnprocessableEntityExeption("CPF already registered in the database", HttpStatus.UNPROCESSABLE_ENTITY);
+        throw new UnprocessableEntityExeption("CPF already registered in the database", HttpStatus.UNPROCESSABLE_CONTENT);
     }
 
 }
